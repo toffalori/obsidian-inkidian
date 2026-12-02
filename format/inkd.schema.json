@@ -23,7 +23,8 @@
       "properties": {
         "width": { "type": "number", "exclusiveMinimum": 0 },
         "height": { "type": "number", "exclusiveMinimum": 0 },
-        "unit": { "const": "pt" }
+        "unit": { "const": "pt" },
+        "grows": { "type": "boolean", "description": "One page that grows down and to the right as you write (SPEC §3)." }
       }
     },
     "pages": {
@@ -54,7 +55,54 @@
           "type": "array",
           "items": { "$ref": "#/$defs/stroke" }
         },
-        "handwriting": { "$ref": "#/$defs/handwriting" }
+        "handwriting": { "$ref": "#/$defs/handwriting" },
+        "links": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/link" }
+        },
+        "images": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/image" }
+        }
+      }
+    },
+    "link": {
+      "description": "Handwriting that opens a vault file or a URL (SPEC.md §5.3).",
+      "type": "object",
+      "required": ["id", "box", "target"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "box": {
+          "type": "array",
+          "items": { "type": "number" },
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "target": {
+          "description": "A path from the vault's root, with its extension, or a URL.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "image": {
+      "description": "An image file of the vault on the page, under the ink (SPEC.md §5.2).",
+      "type": "object",
+      "required": ["id", "path", "box"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "path": {
+          "description": "From the vault's root, with / between folders.",
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^/]"
+        },
+        "box": {
+          "type": "array",
+          "items": { "type": "number" },
+          "minItems": 4,
+          "maxItems": 4
+        }
       }
     },
     "handwriting": {

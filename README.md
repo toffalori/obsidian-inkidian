@@ -27,11 +27,12 @@
 ## What the plugin does
 
 - **Opens `.inkd` notes** in their own view, page by page, on the paper they were written on: blank, lined, grid or dots. Zoom with − and + in the bottom right corner, by pinching, or with Ctrl/Cmd and scrolling; drag with the mouse to move around.
-- **Embeds notes** in Markdown with `![[Lecture 4.inkd]]`. The embed shows the first page.
+- **Embeds notes** in Markdown with `![[Lecture 4.inkd]]`. The embed shows every page, one below the other; a note with one page is cropped to its handwriting.
+- **Links in handwriting**: handwriting linked in Inkidian on the iPad (version 1.3 or later) is marked in purple; click it to open the linked note or web page, in a note and in embeds.
 - **Search handwritten notes**: the command or its ribbon button (a magnifier over lines of text) finds the words written in your notes and opens the note at that line. Inkidian on the iPad (version 1.2 or later) reads the handwriting and saves the text in each note, so the search works on every device. Obsidian's own search only looks at Markdown, so handwriting shows up in this search, not there.
 - **Edit in Inkidian** (iPad): the round nib button in the top right corner of a note, and of every embedded note, opens it in the app. Back in Obsidian, the note updates on its own.
 - **Annotate in Inkidian** (iPad): the same button on PDFs and images, the file menu or a command opens them in the app. Every note that embeds the file shows the ink.
-- **New note** command (iPad): starts a new note in Inkidian, in the open note's folder or a default folder. **New note at cursor** also embeds it where the cursor is.
+- **New note** command (iPad): starts a new note in Inkidian: in the open note's folder, a default folder, or where Obsidian puts attachments (setting **Location for new notes**). **New note at cursor** also embeds it where the cursor is.
 - **Live preview from iPad** (Mac, experimental, off by default): what you write on the iPad shows up in Obsidian as soon as you lift the Pencil, before Sync brings the note. Turn it on in the plugin's settings and scan the QR code with your iPad. While it's on, the plugin listens on your local network and announces itself to your iPad with macOS's `dns-sd` command. Notes arrive encrypted with the pairing key and are only shown, never written to your vault.
 - **Dark mode**: dark paper with light ink, or white paper, when Obsidian uses a dark theme.
 

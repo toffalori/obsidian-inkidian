@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseInkd } from "../src/inkd";
+import { isUrl, parseInkd } from "../src/inkd";
 import { readSample, readSampleJson, sampleNames, type SampleJson } from "./samples";
 
 const minimal = () => readSampleJson("minimal.inkd");
@@ -44,6 +44,41 @@ describe("parseInkd", () => {
     expect(first.strokes).toEqual([
       { tool: "pen", color: "#000000", opacity: 1, baseWidth: 1, points: [{ x: 1, y: 2, pressure: 0.5 }, { x: 3, y: 4, pressure: 0.8 }] },
     ]);
-    expect(second).toEqual({ background: { type: "dots", spacing: 20, color: "#ABCDEF" }, strokes: [] });
+    expect(second).toEqual({ background: { type: "dots", spacing: 20, color: "#ABCDEF" }, images: [], links: [], strokes: [] });
+  });
+
+  it("reads images and drops those without a path or an area (SPEC §5.2)", () => {
+    const json = minimal() as unknown as { pages: Record<string, unknown>[] };
+    json.pages[0].images = [
+      { id: "a", path: "Attachments/Snip.png", box: [10, 20, 300, 150], extra: true },
+      { id: "b", path: "", box: [0, 0, 10, 10] },
+      { id: "c", path: "Flat.png", box: [0, 0, 10, 0] },
+      { id: "d", path: "Short.png", box: [0, 0, 10] },
+      "not an image",
+    ];
+    const result = parse(json as unknown as SampleJson);
+    if (!result.ok) throw new Error(result.message);
+    expect(result.document.pages[0].images).toEqual([{ path: "Attachments/Snip.png", x: 10, y: 20, width: 300, height: 150 }]);
+  });
+
+  it("reads links and drops those without a target or an area (SPEC §5.3)", () => {
+    const json = minimal() as unknown as { pages: Record<string, unknown>[] };
+    json.pages[0].links = [
+      { id: "a", box: [10, 20, 300, 50], target: "Projects/Plan.md", extra: true },
+      { id: "b", box: [0, 0, 10, 10], target: "" },
+      { id: "c", box: [0, 0, 0, 10], target: "https://obsidian.md" },
+      "not a link",
+    ];
+    const result = parse(json as unknown as SampleJson);
+    if (!result.ok) throw new Error(result.message);
+    expect(result.document.pages[0].links).toEqual([{ target: "Projects/Plan.md", x: 10, y: 20, width: 300, height: 50 }]);
+  });
+
+  it("tells URLs from vault paths", () => {
+    expect(isUrl("https://obsidian.md")).toBe(true);
+    expect(isUrl("obsidian://open?vault=V")).toBe(true);
+    expect(isUrl("mailto:me@example.com")).toBe(true);
+    expect(isUrl("Projects/Plan.md")).toBe(false);
+    expect(isUrl("Lecture 4.inkd")).toBe(false);
   });
 });

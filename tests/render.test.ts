@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseInkd, type InkdStroke, type Tool } from "../src/inkd";
+import { parseInkd, type InkdImage, type InkdLink, type InkdStroke, type Tool } from "../src/inkd";
 import { inkBounds, lineCount, renderBackground, renderEmbed, renderPage, renderStroke, strokeAlpha, strokeOutline } from "../src/render";
 import { toSvgString } from "../src/svg";
 import { readSample, sampleNames } from "./samples";
@@ -75,24 +75,59 @@ describe("backgrounds (SPEC §5)", () => {
 });
 
 describe("embeds", () => {
-  const document = (strokes: InkdStroke[]) => ({ formatVersion: 1, width: 1240, height: 1754, pages: [{ background: { type: "lined" as const, spacing: 32, color: "#D0D7E2" }, strokes }] });
+  const document = (strokes: InkdStroke[]) => ({ formatVersion: 1, width: 1240, height: 1754, pages: [{ background: { type: "lined" as const, spacing: 32, color: "#D0D7E2" }, images: [] as InkdImage[], links: [] as InkdLink[], strokes }] });
 
   it("crops the first page to its ink plus a margin", () => {
-    const svg = renderEmbed(document([line("pen", 0.5, 4)]), "e");
+    const [svg] = renderEmbed(document([line("pen", 0.5, 4)]), "e");
     // The line runs from x 0 to 200 at y 100; the pen is at most 7 wide (1.75 × 4).
     expect(inkBounds([line("pen", 0.5, 4)])).toEqual({ x: -3.5, y: 96.5, width: 207, height: 7 });
     expect(svg.attrs.viewBox).toBe("0 64.5 235.5 71");
     expect(svg.attrs.width).toBe(235.5);
   });
 
+  it("draws images under the ink, and crops to them too (SPEC §5.2)", () => {
+    const doc = document([line("pen", 0.5, 4)]);
+    doc.pages[0].images = [
+      { path: "Attachments/Snip.png", x: 400, y: 300, width: 200, height: 100 },
+      { path: "Missing.png", x: 0, y: 1000, width: 100, height: 100 },
+    ];
+    const [svg] = renderEmbed(doc, "e", (path) => (path === "Attachments/Snip.png" ? "app://snip" : null));
+    const tags = svg.children.map((child) => child.tag);
+    expect(tags.indexOf("image")).toBeGreaterThan(0);
+    expect(tags.indexOf("image")).toBeLessThan(tags.indexOf("g"));
+    expect(tags.filter((tag) => tag === "image")).toHaveLength(1);
+    const image = svg.children.find((child) => child.tag === "image");
+    expect(image).toMatchObject({ attrs: { href: "app://snip", x: 400, y: 300, width: 200, height: 100, preserveAspectRatio: "none" } });
+    // Ink from x -3.5 to 203.5, images to 600 and down to 1100; a missing image still counts.
+    expect(svg.attrs.viewBox).toBe("0 64.5 632 1067.5");
+  });
+
+  it("marks links under the ink and lays a clickable area over it (SPEC §5.3)", () => {
+    const doc = document([line("pen", 0.5, 4)]);
+    doc.pages[0].links = [{ target: "Projects/Plan.md", x: 10, y: 50, width: 200, height: 40 }];
+    const svg = renderPage(doc.pages[0], doc, 0, "p");
+    const classes = svg.children.map((child) => String(child.attrs.class));
+    expect(classes.indexOf("inkidian-link-mark")).toBeLessThan(classes.indexOf("inkidian-ink"));
+    expect(classes.indexOf("inkidian-link")).toBeGreaterThan(classes.indexOf("inkidian-ink"));
+    expect(svg.children.find((child) => child.attrs.class === "inkidian-link")?.attrs).toMatchObject({ x: 10, y: 50, width: 200, height: 40, "data-target": "Projects/Plan.md" });
+  });
+
   it("shows the whole page when there is no ink", () => {
-    expect(renderEmbed(document([]), "e").attrs.viewBox).toBe("0 0 1240 1754");
+    expect(renderEmbed(document([]), "e")[0].attrs.viewBox).toBe("0 0 1240 1754");
+  });
+
+  it("shows every page of a note with several, whole (INK-107)", () => {
+    const doc = document([line("pen", 0.5, 4)]);
+    doc.pages.push({ ...doc.pages[0], strokes: [] }, { ...doc.pages[0] });
+    const pages = renderEmbed(doc, "e");
+    expect(pages.map((page) => page.attrs.viewBox)).toEqual(["0 0 1240 1754", "0 0 1240 1754", "0 0 1240 1754"]);
+    expect(pages.map((page) => page.attrs["aria-label"])).toEqual(["Page 1", "Page 2", "Page 3"]);
   });
 
   it("crops a sample note", () => {
     const result = parseInkd(readSample("minimal.inkd"));
     if (!result.ok) throw new Error(result.message);
-    const [x, y, width, height] = String(renderEmbed(result.document, "e").attrs.viewBox).split(" ").map(Number);
+    const [x, y, width, height] = String(renderEmbed(result.document, "e")[0].attrs.viewBox).split(" ").map(Number);
     expect(x).toBeGreaterThan(150);
     expect(y).toBeGreaterThan(180);
     expect(width).toBeLessThan(220);

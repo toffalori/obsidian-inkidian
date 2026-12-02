@@ -3,8 +3,8 @@ import { addHeaderAction, appButton } from "./actions";
 import { parseInkd } from "./inkd";
 import { LiveNotes } from "./live";
 import type InkidianPlugin from "./main";
-import { isIPad, noticeChange } from "./platform";
-import { renderPage } from "./render";
+import { isIPad, noticeChange, vaultImages } from "./platform";
+import { linkTarget, renderPage } from "./render";
 import { h, toDom } from "./svg";
 import { openInInkidianUrl } from "./urls";
 import { clampZoom, stepZoom, wheelZoom } from "./zoom";
@@ -57,6 +57,13 @@ export class InkdView extends FileView {
 
   async onOpen(): Promise<void> {
     this.contentEl.addClass("inkidian-view");
+    // Linked handwriting (SPEC §5.3).
+    this.registerDomEvent(this.contentEl, "click", (event) => {
+      const target = linkTarget(event);
+      if (target === null) return;
+      event.preventDefault();
+      this.plugin.openInkLink(target, this.file?.path ?? "");
+    });
     addHeaderAction(this, "Edit in Inkidian", () => {
       if (this.file) this.plugin.editInInkidian(this.file);
     });
@@ -157,8 +164,9 @@ export class InkdView extends FileView {
       appButton(bar, "Edit in Inkidian", openInInkidianUrl(this.app.vault.getName(), this.file?.path ?? ""));
     }
     const pages = this.contentEl.createDiv({ cls: "inkidian-pages" });
+    const resolveImage = vaultImages(this.app);
     result.document.pages.forEach((page, index) => {
-      pages.appendChild(toDom(renderPage(page, result.document, index, this.idPrefix)));
+      pages.appendChild(toDom(renderPage(page, result.document, index, this.idPrefix, resolveImage)));
     });
     this.pagesEl = pages;
     this.applyZoom();

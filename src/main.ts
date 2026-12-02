@@ -7,6 +7,7 @@ import { newPairingKey, PairingModal } from "./pairing";
 import { HandwritingIndex, type HandwritingMatch, HandwritingSearchModal } from "./search";
 import { DEFAULT_SETTINGS, InkidianSettingTab, type InkidianSettings } from "./settings";
 import { folderForNewNote, newInInkidianUrl, newNoteName, openInInkidianUrl, pairInInkidianUrl, waitFor } from "./urls";
+import { isUrl } from "./inkd";
 import { InkdView, VIEW_TYPE_INKD } from "./view";
 
 /** The fountain nib of the app icon, in Obsidian's 100×100 icon box. */
@@ -34,12 +35,12 @@ export default class InkidianPlugin extends Plugin {
     this.registerView(VIEW_TYPE_INKD, (leaf) => new InkdView(leaf, this));
     this.registerExtensions(["inkd"], VIEW_TYPE_INKD);
     if (this.settings.embeds) this.registerEmbeds();
-    this.addCommand({ id: "new-note", name: "New note", icon: "inkidian", callback: () => this.newNote() });
+    this.addCommand({ id: "new-note", name: "New note", icon: "inkidian", callback: () => void this.newNote() });
     this.addCommand({
       id: "new-note-at-cursor",
       name: "New note at cursor",
       icon: "inkidian",
-      editorCallback: (editor, context) => this.newNoteAtCursor(editor, context.file),
+      editorCallback: (editor, context) => void this.newNoteAtCursor(editor, context.file),
     });
     this.handwriting.register(this);
     this.addCommand({ id: "search-handwriting", name: "Search handwritten notes", icon: "text-search", callback: () => this.searchHandwriting() });
@@ -298,23 +299,38 @@ export default class InkidianPlugin extends Plugin {
     await this.app.workspace.getLeaf(false).openFile(file, { eState: { inkidianMatch: { page: match.page, box: match.line.box } } });
   }
 
+  /** Linked handwriting (SPEC §5.3): a vault file opens as an Obsidian link would, a URL in its app. */
+  openInkLink(target: string, sourcePath: string): void {
+    if (isUrl(target)) window.open(target);
+    else void this.app.workspace.openLinkText(target, sourcePath, false);
+  }
+
   editInInkidian(file: TFile): void {
     if (this.canOpenApp()) openExternal(openInInkidianUrl(this.app.vault.getName(), file.path));
   }
 
-  newNote(): void {
+  async newNote(): Promise<void> {
     if (!this.canOpenApp()) return;
-    const folder = this.app.workspace.getActiveFile()?.parent?.path ?? null;
-    openExternal(newInInkidianUrl(this.app.vault.getName(), folderForNewNote(folder, this.settings.defaultFolder)));
+    const folder = await this.newNoteFolder(this.app.workspace.getActiveFile());
+    openExternal(newInInkidianUrl(this.app.vault.getName(), folder));
   }
 
   /** New note, with its embed at the cursor: the plugin names the note, so it can link it first. */
-  newNoteAtCursor(editor: Editor, file: TFile | null): void {
+  async newNoteAtCursor(editor: Editor, file: TFile | null): Promise<void> {
     if (!this.canOpenApp()) return;
-    const folder = folderForNewNote(file?.parent?.path ?? null, this.settings.defaultFolder);
+    const folder = await this.newNoteFolder(file);
     const name = newNoteName(new Date(), (name) => this.app.vault.getAbstractFileByPath(normalizePath(`${folder}/${name}.inkd`)) !== null);
     editor.replaceSelection(`![[${name}.inkd]]`);
     openExternal(newInInkidianUrl(this.app.vault.getName(), folder, name));
+  }
+
+  /** Where a new note goes, by the "Location for new notes" setting (INK-101). */
+  private async newNoteFolder(openNote: TFile | null): Promise<string> {
+    const { newNoteLocation, defaultFolder } = this.settings;
+    if (!openNote || newNoteLocation === "default") return folderForNewNote(null, defaultFolder);
+    if (newNoteLocation === "current") return folderForNewNote(openNote.parent?.path ?? null, defaultFolder);
+    const path = await this.app.fileManager.getAvailablePathForAttachment("Note.inkd", openNote.path);
+    return folderForNewNote(path.slice(0, Math.max(0, path.lastIndexOf("/"))), defaultFolder);
   }
 
   /** The app exists only on iPad; elsewhere explain instead (PLAN §6.3). */

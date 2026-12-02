@@ -2,7 +2,9 @@ import { type App, Platform, PluginSettingTab, Setting, type SettingDefinitionIt
 import type InkidianPlugin from "./main";
 
 export interface InkidianSettings {
-  /** Where "New note" puts notes when no note is open. */
+  /** Where "New note" puts notes while a note is open (INK-101). */
+  newNoteLocation: NewNoteLocation;
+  /** Where "New note" puts notes when no note is open, or always with `newNoteLocation` "default". */
   defaultFolder: string;
   /** Dark theme: invert the page so black ink stays readable, or keep white paper. */
   darkMode: "invert" | "paper";
@@ -15,7 +17,10 @@ export interface InkidianSettings {
   syncNoticeShown: boolean;
 }
 
+export type NewNoteLocation = "current" | "default" | "attachments";
+
 export const DEFAULT_SETTINGS: InkidianSettings = {
+  newNoteLocation: "current",
   defaultFolder: "Handwriting",
   darkMode: "invert",
   embeds: true,
@@ -24,13 +29,18 @@ export const DEFAULT_SETTINGS: InkidianSettings = {
   syncNoticeShown: false,
 };
 
+const NEW_NOTE_LOCATION = {
+  name: "Location for new notes",
+  desc: "Where new handwritten notes go while a note is open. “Same as attachments” uses Obsidian's default location for new attachments (Settings → Files and links).",
+  options: { current: "Same folder as the open note", default: "Default folder", attachments: "Same as attachments" },
+};
 const DEFAULT_FOLDER = {
   name: "Default folder",
-  desc: "The folder for new notes when no note is open. Otherwise new notes go into the open note's folder.",
+  desc: "The folder for new notes when no note is open, and for all new notes with the location “Default folder”.",
 };
 const EMBEDS = {
   name: "Show embedded notes",
-  desc: "Show embedded .inkd notes in Markdown notes as a picture of their first page. Uses an unofficial Obsidian feature; turn it off if embeds misbehave. Takes effect after restarting Obsidian.",
+  desc: "Show embedded .inkd notes in Markdown notes as pictures of their pages. Uses an unofficial Obsidian feature; turn it off if embeds misbehave. Takes effect after restarting Obsidian.",
 };
 const LIVE_PREVIEW = {
   name: "Live preview from iPad (experimental)",
@@ -56,6 +66,7 @@ export class InkidianSettingTab extends PluginSettingTab {
   /** Obsidian 1.13 and later: rendered by Obsidian and found by its settings search. */
   getSettingDefinitions(): SettingDefinitionItem[] {
     return [
+      { ...NEW_NOTE_LOCATION, control: { type: "dropdown", key: "newNoteLocation", options: NEW_NOTE_LOCATION.options } },
       { ...DEFAULT_FOLDER, control: { type: "text", key: "defaultFolder", placeholder: "Handwriting" } },
       { ...EMBEDS, control: { type: "toggle", key: "embeds" } },
       ...(hasLivePreview()
@@ -67,7 +78,8 @@ export class InkidianSettingTab extends PluginSettingTab {
 
   async setControlValue(key: string, value: unknown): Promise<void> {
     const { settings } = this.plugin;
-    if (key === "defaultFolder") settings.defaultFolder = String(value).trim();
+    if (key === "newNoteLocation") settings.newNoteLocation = newNoteLocation(value);
+    else if (key === "defaultFolder") settings.defaultFolder = String(value).trim();
     else if (key === "embeds") settings.embeds = value === true;
     else if (key === "livePreview") return this.plugin.setLivePreview(value === true);
     else if (key === "darkMode") settings.darkMode = value === "paper" ? "paper" : "invert";
@@ -78,6 +90,19 @@ export class InkidianSettingTab extends PluginSettingTab {
   display(): void {
     const { containerEl } = this;
     containerEl.empty();
+
+    new Setting(containerEl)
+      .setName(NEW_NOTE_LOCATION.name)
+      .setDesc(NEW_NOTE_LOCATION.desc)
+      .addDropdown((dropdown) =>
+        dropdown
+          .addOptions(NEW_NOTE_LOCATION.options)
+          .setValue(this.plugin.settings.newNoteLocation)
+          .onChange(async (value) => {
+            this.plugin.settings.newNoteLocation = newNoteLocation(value);
+            await this.plugin.saveSettings();
+          }),
+      );
 
     new Setting(containerEl)
       .setName(DEFAULT_FOLDER.name)
@@ -128,4 +153,8 @@ export class InkidianSettingTab extends PluginSettingTab {
           }),
       );
   }
+}
+
+function newNoteLocation(value: unknown): NewNoteLocation {
+  return value === "default" || value === "attachments" ? value : "current";
 }

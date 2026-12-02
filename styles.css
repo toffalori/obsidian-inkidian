@@ -75,6 +75,11 @@ body:not(.is-mobile) .inkidian-zoom-bar {
   box-shadow: none;
 }
 
+/* Images keep their colors: inverted twice. */
+.theme-dark .inkidian-invert .inkidian-image {
+  filter: invert(1) hue-rotate(180deg);
+}
+
 .inkidian-message {
   padding: 2em;
   color: var(--text-muted);
@@ -88,10 +93,9 @@ body:not(.is-mobile) .inkidian-zoom-bar {
   border-radius: 4px;
 }
 
-.inkidian-embed-footer {
-  margin-top: 4px;
-  font-size: var(--font-ui-smaller);
-  color: var(--text-muted);
+/* A note with several pages shows all of them, one below the other. */
+.inkidian-embed .inkidian-page + .inkidian-page {
+  margin-top: 8px;
 }
 
 /* iPad: the nib in the top right corner of a note, visible while scrolling. */
@@ -181,4 +185,9 @@ body:not(.is-mobile) .inkidian-zoom-bar {
 .inkidian-search-where {
   color: var(--text-faint);
   font-size: var(--font-ui-smaller);
+}
+
+/* Linked handwriting (SPEC §5.3). */
+.inkidian-link {
+  cursor: pointer;
 }

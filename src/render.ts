@@ -1,11 +1,17 @@
 // Renders `.inkd` pages as SVG following SPEC §5 (backgrounds) and §8 (ink).
 
 import { getStroke } from "perfect-freehand";
-import type { InkdBackground, InkdDocument, InkdPage, InkdStroke } from "./inkd";
+import type { InkdBackground, InkdDocument, InkdImage, InkdLink, InkdPage, InkdStroke } from "./inkd";
 import { h, SVG_NS, type SvgNode } from "./svg";
 
-/** One `<svg>` per page. `idPrefix` keeps pattern ids unique in the document. */
-export function renderPage(page: InkdPage, document: InkdDocument, index: number, idPrefix: string): SvgNode {
+/** The URL to show a vault file at, or `null` if it isn't in the vault. */
+export type ImageResolver = (path: string) => string | null;
+
+/**
+ * One `<svg>` per page. `idPrefix` keeps pattern ids unique in the document.
+ * Images whose file `resolveImage` doesn't find are left out (SPEC §5.2).
+ */
+export function renderPage(page: InkdPage, document: InkdDocument, index: number, idPrefix: string, resolveImage: ImageResolver = () => null): SvgNode {
   const { width, height } = document;
   return h(
     "svg",
@@ -21,28 +27,35 @@ export function renderPage(page: InkdPage, document: InkdDocument, index: number
     [
       h("rect", { class: "inkidian-paper", width: num(width), height: num(height), fill: "#FFFFFF" }),
       ...renderBackground(page.background, width, height, `${idPrefix}-dots-${index}`),
+      ...page.images.flatMap((image) => renderImage(image, resolveImage)),
+      ...page.links.map(renderLinkMark),
       h("g", { class: "inkidian-ink" }, page.strokes.map(renderStroke)),
+      ...page.links.map(renderLinkArea),
     ],
   );
 }
 
 /**
- * The first page for an embed in a Markdown note, cropped to its ink plus a
- * margin, so a small sketch doesn't bring a whole empty page along.
+ * The pages for an embed in a Markdown note. A note with one page is cropped to
+ * its ink plus a margin, so a small sketch doesn't bring a whole empty page
+ * along. A note with several shows all of them, whole, one below the other
+ * (INK-107).
  */
-export function renderEmbed(document: InkdDocument, idPrefix: string, margin = 32): SvgNode {
-  const svg = renderPage(document.pages[0], document, 0, idPrefix);
-  const ink = inkBounds(document.pages[0].strokes);
-  if (!ink) return svg;
+export function renderEmbed(document: InkdDocument, idPrefix: string, resolveImage: ImageResolver = () => null, margin = 32): SvgNode[] {
+  if (document.pages.length > 1) return document.pages.map((page, index) => renderPage(page, document, index, idPrefix, resolveImage));
+  const page = document.pages[0];
+  const svg = renderPage(page, document, 0, idPrefix, resolveImage);
+  const ink = union(inkBounds(page.strokes), ...page.images.map((image) => ({ x: image.x, y: image.y, width: image.width, height: image.height })));
+  if (!ink) return [svg];
   const x = Math.max(0, ink.x - margin);
   const y = Math.max(0, ink.y - margin);
   const width = Math.min(document.width, ink.x + ink.width + margin) - x;
   const height = Math.min(document.height, ink.y + ink.height + margin) - y;
-  if (width <= 0 || height <= 0) return svg;
+  if (width <= 0 || height <= 0) return [svg];
   svg.attrs.viewBox = `${num(x)} ${num(y)} ${num(width)} ${num(height)}`;
   svg.attrs.width = num(width);
   svg.attrs.height = num(height);
-  return svg;
+  return [svg];
 }
 
 /** The area the ink covers, including half the widest stroke width; `null` without ink. */
@@ -61,6 +74,65 @@ export function inkBounds(strokes: InkdStroke[]): { x: number; y: number; width:
     }
   }
   return minX === Infinity ? null : { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+}
+
+function union(...boxes: ({ x: number; y: number; width: number; height: number } | null)[]): { x: number; y: number; width: number; height: number } | null {
+  const present = boxes.filter((box) => box !== null);
+  if (present.length === 0) return null;
+  const minX = Math.min(...present.map((box) => box.x));
+  const minY = Math.min(...present.map((box) => box.y));
+  const maxX = Math.max(...present.map((box) => box.x + box.width));
+  const maxY = Math.max(...present.map((box) => box.y + box.height));
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+}
+
+/** The app's mark under linked ink: a light tint and a line below (SPEC §5.3). */
+function renderLinkMark(link: InkdLink): SvgNode {
+  return h("g", { class: "inkidian-link-mark" }, [
+    h("rect", { x: num(link.x), y: num(link.y), width: num(link.width), height: num(link.height), rx: 6, fill: LINK_COLOR, "fill-opacity": 0.1 }),
+    h("rect", { x: num(link.x + 4), y: num(link.y + link.height - 2), width: num(Math.max(link.width - 8, 1)), height: 2, rx: 1, fill: LINK_COLOR, "fill-opacity": 0.6 }),
+  ]);
+}
+
+/** Over the ink, so a click on the handwriting opens the link (`linkTarget`). */
+function renderLinkArea(link: InkdLink): SvgNode {
+  return h("rect", {
+    class: "inkidian-link",
+    x: num(link.x),
+    y: num(link.y),
+    width: num(link.width),
+    height: num(link.height),
+    fill: "transparent",
+    role: "link",
+    "aria-label": link.target,
+    "data-target": link.target,
+  });
+}
+
+/** Inkidian's purple, as on the iPad. */
+const LINK_COLOR = "#5B3BC4";
+
+/** The target of the link a click landed on, or `null`. */
+export function linkTarget(event: Event): string | null {
+  const element = event.target instanceof Element ? event.target.closest(".inkidian-link") : null;
+  return element?.getAttribute("data-target") ?? null;
+}
+
+/** Stretched to its box; the app keeps the aspect ratio when it places one. */
+export function renderImage(image: InkdImage, resolveImage: ImageResolver): SvgNode[] {
+  const href = resolveImage(image.path);
+  if (href === null) return [];
+  return [
+    h("image", {
+      class: "inkidian-image",
+      href,
+      x: num(image.x),
+      y: num(image.y),
+      width: num(image.width),
+      height: num(image.height),
+      preserveAspectRatio: "none",
+    }),
+  ];
 }
 
 /** Lines at k·spacing for k ≥ 1 and dots at their crossings, strictly inside the page. */

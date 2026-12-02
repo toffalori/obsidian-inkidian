@@ -3,8 +3,8 @@ import { appButton } from "./actions";
 import { parseInkd } from "./inkd";
 import { LiveNotes } from "./live";
 import type InkidianPlugin from "./main";
-import { isIPad, noticeChange } from "./platform";
-import { renderEmbed } from "./render";
+import { isIPad, noticeChange, vaultImages } from "./platform";
+import { linkTarget, renderEmbed } from "./render";
 import { toDom } from "./svg";
 import { openInInkidianUrl } from "./urls";
 
@@ -80,18 +80,19 @@ export class InkdEmbed extends Component {
       this.containerEl.addClass("inkidian-annotatable");
       appButton(this.containerEl, "Edit in Inkidian", openInInkidianUrl(this.plugin.app.vault.getName(), this.file.path)).addClass("inkidian-corner");
     }
-    const svg = toDom(renderEmbed(result.document, this.idPrefix));
     // ![[Note.inkd|300]] sets a width, like it does for images.
     const width = Number(this.containerEl.getAttribute("width"));
-    if (width > 0) svg.style.maxWidth = `${width}px`;
-    this.containerEl.appendChild(svg);
-
-    const pages = result.document.pages.length;
-    if (pages > 1) {
-      const footer = this.containerEl.createDiv({ cls: "inkidian-embed-footer", text: `Page 1 of ${pages} · ` });
-      footer.createEl("a", { text: "Open note" }).addEventListener("click", (event) => {
+    for (const page of renderEmbed(result.document, this.idPrefix, vaultImages(this.plugin.app))) {
+      const svg = toDom(page);
+      if (width > 0) svg.style.maxWidth = `${width}px`;
+      this.containerEl.appendChild(svg);
+      // Linked handwriting opens its link, not the embedded note (SPEC §5.3).
+      svg.addEventListener("click", (event) => {
+        const target = linkTarget(event);
+        if (target === null) return;
         event.preventDefault();
-        void this.plugin.app.workspace.getLeaf(false).openFile(this.file);
+        event.stopPropagation();
+        this.plugin.openInkLink(target, this.file.path);
       });
     }
   }

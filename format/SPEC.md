@@ -11,7 +11,7 @@ The key words MUST, SHOULD and MAY are used as described in RFC 2119.
 - The file extension is `.inkd`. The file is UTF-8 without a BOM and contains a single JSON object.
 - Whitespace is not significant. Writers MAY pretty-print.
 - The machine-readable schema is [`inkd.schema.json`](inkd.schema.json) (JSON Schema 2020-12). It describes what a v1 writer produces. Readers accept more than that (see [§7](#7-reader-leniency)).
-- [`samples/`](samples/) contains sample files. The iPad app and the plugin both test against them. `app-written.inkd` was written by the iPad app (in the simulator); the others are synthetic. `app-written.pdf` is a PDF with ink written by the app ([§9](#9-ink-in-pdf-files)).
+- [`samples/`](samples/) contains sample files. The iPad app and the plugin both test against them. `app-written.inkd` was written by the iPad app (in the simulator); the others are synthetic. `app-written.pdf` is a PDF with ink written by the app ([§9](#9-ink-in-pdf-files)). `image.inkd` shows `image.png` from the same folder on its page ([§5.2](#52-images)).
 
 ## 2. Versioning and compatibility
 
@@ -19,7 +19,7 @@ The key words MUST, SHOULD and MAY are used as described in RFC 2119.
 - Additive changes do not bump the version. Examples are a new optional field, a new tool or a new background type.
 - A reader MUST refuse a file whose `formatVersion` is higher than the highest version it supports. It shows a message (for example "This note was created with a newer version of Inkidian") instead of rendering a partial result.
 - A reader MUST ignore unknown fields.
-- When a writer saves a file back, it MUST keep the unknown fields of every object it did not change: the root, `app`, `page`, each page, `background` and each stroke. A modified stroke MAY lose its unknown fields, for example one that was split by the eraser or moved with the lasso. A deleted object loses them.
+- When a writer saves a file back, it MUST keep the unknown fields of every object it did not change: the root, `app`, `page`, each page, `background`, each image, each link and each stroke. A modified stroke MAY lose its unknown fields, for example one that was split by the eraser or moved with the lasso. A deleted object loses them.
 
 ## 3. Document
 
@@ -44,10 +44,12 @@ The key words MUST, SHOULD and MAY are used as described in RFC 2119.
 | `createdAt` | string | yes | Creation time in RFC 3339 format and UTC (`Z`). Fractional seconds are optional. |
 | `modifiedAt` | string | yes | Time of the last change, in the same format. A writer updates it on every save that changes content. |
 | `app` | object | no | The last writer: `name` and `version` (strings). For information only. |
-| `page` | object | yes | Size of every page in the note: `width` and `height` (numbers > 0) and `unit` (always `"pt"`). Readers accept any size. The iPad app creates A4 (1240 × 1754, the default), A5 (874 × 1240) or US Letter (1275 × 1650), all at 1240 pt per 210 mm. It can also create the size of the iPad's screen in points, for example 1032 × 1376 on a 13-inch iPad Pro. Every size can be portrait or landscape. |
+| `page` | object | yes | Size of every page in the note: `width` and `height` (numbers > 0) and `unit` (always `"pt"`). Readers accept any size. The iPad app creates A4 (1240 × 1754, the default), A5 (874 × 1240) or US Letter (1275 × 1650), all at 1240 pt per 210 mm. It can also create the size of the iPad's screen in points, for example 1032 × 1376 on a 13-inch iPad Pro. Every size can be portrait or landscape. `page` can also have `grows` (boolean, default `false`), see below. |
 | `pages` | array | yes | The pages in order. At least one. |
 
 IDs (of documents, pages and strokes) are opaque, case-sensitive strings that are unique within the file. Writers SHOULD use UUIDs.
+
+**Growing page.** With `"grows": true` in `page`, the note is one page that its writer makes larger down and to the right as ink comes near the edge, and never smaller. `width` and `height` are its current size, so readers that don't know `grows` draw it as one large page. A growing note has exactly one page. The iPad app starts it at the size of the screen and lets it grow to at most 14,400 × 14,400 pt.
 
 ## 4. Coordinate system
 
@@ -72,6 +74,8 @@ IDs (of documents, pages and strokes) are opaque, case-sensitive strings that ar
 | `background` | object | yes | Background pattern, see below. |
 | `strokes` | array | yes | Strokes in drawing order, so later strokes are drawn on top. May be empty. |
 | `handwriting` | object | no | The text recognized in the page's handwriting, for search. See [§5.1](#51-recognized-handwriting). |
+| `images` | array | no | Images on the page, under the ink. See [§5.2](#52-images). |
+| `links` | array | no | Handwriting that opens a note or a web page. See [§5.3](#53-links). |
 
 `background`:
 
@@ -81,7 +85,7 @@ IDs (of documents, pages and strokes) are opaque, case-sensitive strings that ar
 | `spacing` | number | no | Distance between lines or dots in pt, > 0. Default `32`. |
 | `color` | string | no | `#RRGGBB`. Default `#D0D7E2`. |
 
-The paper is white (`#FFFFFF`). The background pattern is drawn on the paper underneath all strokes and is not part of the ink. The geometry below is exact so that the app and the plugin draw the same thing. In it, `s` is the spacing, and only lines and dots strictly inside the page are drawn:
+The paper is white (`#FFFFFF`). The background pattern is drawn on the paper underneath the images and all strokes and is not part of the ink. The geometry below is exact so that the app and the plugin draw the same thing. In it, `s` is the spacing, and only lines and dots strictly inside the page are drawn:
 
 - `blank`: no pattern.
 - `lined`: horizontal lines at `y = k·s` for k = 1, 2, …, across the full page width, 1 pt wide.
@@ -111,6 +115,49 @@ Each line has `text` (string) and `box`, the line's bounding box as `[x, y, widt
 - The text is derived from the ink and is not content: it is never rendered, and adding or replacing it does not change `modifiedAt`.
 - Recognition can be wrong. Readers use the text to find notes and lines, not as a transcript.
 - A writer that changes a page's strokes MAY keep its `handwriting`. The text is then stale until the page is read again. The writer that recognizes the text compares `source` with its own fingerprint of the page's current strokes to tell. Readers that only show or search the text ignore `source`.
+
+### 5.2 Images
+
+A page can show image files from the vault, for example an area snipped from a PDF:
+
+```json
+"images": [
+  { "id": "5d1c0f3e-8a2b-4c6d-9e7f-0a1b2c3d4e5f", "path": "Attachments/Pasted image 20261115173000.png", "box": [120, 400, 600, 340] }
+]
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `id` | string | yes | Image ID, unique within the file like all IDs. |
+| `path` | string | yes | The image file's path from the vault's root, with `/` between folders and no leading `/`, as in Obsidian's links with "Absolute path in vault". The file is PNG, JPEG, HEIC or any other format the reader can decode. |
+| `box` | array | yes | Where the image is drawn: `[x, y, width, height]` in page coordinates ([§4](#4-coordinate-system)), width and height > 0. |
+
+- The image is the file, not part of the note: the note only refers to it. Moving or renaming the file breaks the reference; moving the note doesn't.
+- Images are drawn in array order, after the background pattern and before all strokes, stretched to their box. Writers keep the image's aspect ratio in the box. Like strokes, images are clipped to the page.
+- A reader that can't find or decode the file draws nothing in its place, or a placeholder, and keeps the image when it saves the file back.
+- Each image keeps its unknown fields, like the other objects ([§2](#2-versioning-and-compatibility)).
+
+### 5.3 Links
+
+An area of a page's handwriting can link to a file of the vault or to a URL:
+
+```json
+"links": [
+  { "id": "9b2e6c1a-4d3f-4e5a-8b7c-6d5e4f3a2b1c", "box": [112, 400, 380, 64], "target": "Projects/Plan.md" }
+]
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `id` | string | yes | Link ID, unique within the file like all IDs. |
+| `box` | array | yes | The linked area: `[x, y, width, height]` in page coordinates ([§4](#4-coordinate-system)), width and height > 0. The iPad app makes it the bounds of the ink it links, with a small margin. |
+| `target` | string | yes | A file's path from the vault's root, as for images ([§5.2](#52-images)), with its extension (`.md` for a Markdown note); or a URL, which starts with a scheme such as `https:`. |
+
+- The link belongs to the area, not to the strokes in it: moving or erasing the ink leaves the link where it is.
+- Readers MAY mark linked areas. The iPad app and the plugin tint the box lightly and draw a line along its bottom, under the ink, in `#5B3BC4`.
+- Opening a link: a vault file opens as an Obsidian link to it would; a URL opens in its app. A tap with a finger opens it in the iPad app; the Pencil keeps writing over it.
+- Renaming or moving the target breaks the link, unless the program that renames updates it. The iPad app updates links to the notes it renames.
+- Each link keeps its unknown fields, like the other objects ([§2](#2-versioning-and-compatibility)).
 
 ## 6. Strokes
 
@@ -230,3 +277,6 @@ Each stroke is an annotation on its page: pen and pencil strokes of subtype `/In
 - **v1** (2026-10-07, M7): §9 Ink in PDF files. The `.inkd` format itself is unchanged.
 - **v1** (2026-10-22): §5.1 Recognized handwriting: the optional page field `handwriting`.
 - **v1** (2026-10-08): §9.2 Marker strokes in PDFs are `/Highlight` annotations with `/QuadPoints`, so Preview shows them like Obsidian does. Readers accept both subtypes.
+- **v1** (2026-11-15): §5.2 Images: the optional page field `images`, image files of the vault on the page, under the ink.
+- **v1** (2026-11-25): §3 Growing page: the optional field `grows` in `page`.
+- **v1** (2026-11-25): §5.3 Links: the optional page field `links`, handwriting that opens a vault file or a URL.

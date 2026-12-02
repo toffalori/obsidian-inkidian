@@ -26,8 +26,30 @@ export interface InkdBackground {
   color: string;
 }
 
+/** An image file of the vault on a page, under the ink (SPEC §5.2). */
+export interface InkdImage {
+  /** From the vault's root. */
+  path: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Handwriting that opens a vault file or a URL when clicked (SPEC §5.3). */
+export interface InkdLink {
+  /** A path from the vault's root, or a URL. */
+  target: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface InkdPage {
   background: InkdBackground;
+  images: InkdImage[];
+  links: InkdLink[];
   strokes: InkdStroke[];
 }
 
@@ -83,6 +105,8 @@ export function parseInkd(text: string): ParseResult {
   }
   const pages: InkdPage[] = json.pages.map((raw) => ({
     background: parseBackground(isObject(raw) ? raw.background : undefined),
+    images: isObject(raw) && Array.isArray(raw.images) ? raw.images.flatMap(parseImage) : [],
+    links: isObject(raw) && Array.isArray(raw.links) ? raw.links.flatMap(parseLink) : [],
     strokes: isObject(raw) && Array.isArray(raw.strokes) ? raw.strokes.flatMap(parseStroke) : [],
   }));
   return { ok: true, document: { formatVersion: version, width: page.width, height: page.height, pages } };
@@ -118,6 +142,25 @@ function parseBackground(raw: unknown): InkdBackground {
     spacing: isPositive(background.spacing) ? background.spacing : 32,
     color: isColor(background.color) ? background.color : "#D0D7E2",
   };
+}
+
+/** Images without a path or a box with an area are dropped. */
+function parseImage(raw: unknown): InkdImage[] {
+  if (!isObject(raw) || typeof raw.path !== "string" || raw.path === "" || !isBox(raw.box)) return [];
+  const [x, y, width, height] = raw.box;
+  return width > 0 && height > 0 ? [{ path: raw.path, x, y, width, height }] : [];
+}
+
+/** Links without a target or a box with an area are dropped. */
+function parseLink(raw: unknown): InkdLink[] {
+  if (!isObject(raw) || typeof raw.target !== "string" || raw.target === "" || !isBox(raw.box)) return [];
+  const [x, y, width, height] = raw.box;
+  return width > 0 && height > 0 ? [{ target: raw.target, x, y, width, height }] : [];
+}
+
+/** A URL rather than a path in the vault: it starts with a scheme. */
+export function isUrl(target: string): boolean {
+  return /^[a-z][a-z0-9+.-]*:/i.test(target);
 }
 
 /** Strokes without a single usable point are dropped. */
